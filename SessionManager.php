@@ -6,6 +6,7 @@ namespace GalacticShrine\Ender\Session;
 
 use Closure;
 use GalacticShrine\Ender\Session\Storage\SessionStorageInterface;
+use GalacticShrine\Ender\Session\Storage\VersionedSessionStorageInterface;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -32,7 +33,7 @@ final class SessionManager
         if ($Id !== null && $this->IsValidId($Id)) {
             $Stored = $this->Storage->Read($Id);
             if ($Stored !== null && $Stored->ExpiresAt > $this->Now()) {
-                return new Session($Stored->Id, $Stored->Values, false);
+                return new Session($Stored->Id, $Stored->Values, false, $Stored->Revision);
             }
             if ($Stored !== null) { $this->Storage->Delete($Id); }
         }
@@ -41,7 +42,16 @@ final class SessionManager
 
     public function Save(Session $Session): void
     {
-        $this->Storage->Write(new SessionRecord($Session->Id(), $Session->Values(), $this->Now() + $this->Lifetime));
+        // Read-only requests must not cause spurious optimistic-concurrency conflicts.
+        // Lifetime is renewed on writes, not on read-only requests.
+        if (!$Session->IsNew() && !$Session->IsDirty()) { return; }
+        $Record = new SessionRecord($Session->Id(), $Session->Values(), $this->Now() + $this->Lifetime, $Session->Revision());
+        if ($this->Storage instanceof VersionedSessionStorageInterface) {
+            $Revision = $this->Storage->WriteIfUnchanged($Record, $Session->Revision());
+            $Session->MarkPersisted($Revision);
+            return;
+        }
+        $this->Storage->Write($Record);
         $Session->MarkPersisted();
     }
 

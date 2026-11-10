@@ -12,5 +12,6 @@ final readonly class SessionRecord
         public string $Id,
         public array $Values,
         public int $ExpiresAt,
+        public ?int $Revision = null,
     ) {}
 }

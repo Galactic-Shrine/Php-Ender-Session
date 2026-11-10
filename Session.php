@@ -10,10 +10,17 @@ use InvalidArgumentException;
 final class Session
 {
     /** @param array<string,mixed> $Values */
-    public function __construct(private string $Id, private array $Values = [], private bool $New = true) {}
+    private bool $Dirty;
+
+    public function __construct(private string $Id, private array $Values = [], private bool $New = true, private ?int $Revision = null)
+    {
+        $this->Dirty = $New;
+    }
 
     public function Id(): string { return $this->Id; }
     public function IsNew(): bool { return $this->New; }
+    public function IsDirty(): bool { return $this->Dirty; }
+    public function Revision(): ?int { return $this->Revision; }
     public function Get(string $Name, mixed $Default = null): mixed { return $this->Values[$Name] ?? $Default; }
     public function Has(string $Name): bool { return array_key_exists($Name, $this->Values); }
 
@@ -21,11 +28,21 @@ final class Session
     {
         if ($Name === '') { throw new InvalidArgumentException('Session attribute name cannot be empty.'); }
         self::AssertJsonValue($Value);
-        $this->Values[$Name] = $Value;
+        if (!array_key_exists($Name, $this->Values) || $this->Values[$Name] !== $Value) {
+            $this->Values[$Name] = $Value;
+            $this->Dirty = true;
+        }
     }
 
-    public function Remove(string $Name): void { unset($this->Values[$Name]); }
-    public function Clear(): void { $this->Values = []; }
+    public function Remove(string $Name): void
+    {
+        if ($this->Has($Name)) { unset($this->Values[$Name]); $this->Dirty = true; }
+    }
+
+    public function Clear(): void
+    {
+        if ($this->Values !== []) { $this->Values = []; $this->Dirty = true; }
+    }
     /** @return array<string,mixed> */
     public function Values(): array { return $this->Values; }
 
@@ -42,7 +59,7 @@ final class Session
     }
 
     /** @internal Never rotate directly; use SessionManager::Regenerate(). */
-    public function ReplaceId(string $Id): void { $this->Id = $Id; $this->New = true; }
+    public function ReplaceId(string $Id): void { $this->Id = $Id; $this->New = true; $this->Revision = null; $this->Dirty = true; }
     /** @internal */
-    public function MarkPersisted(): void { $this->New = false; }
+    public function MarkPersisted(?int $Revision = null): void { $this->New = false; $this->Revision = $Revision; $this->Dirty = false; }
 }
